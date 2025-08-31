@@ -2,7 +2,7 @@
 
 This guide walks you through deploying [Actual Budget](https://actualbudget.com/) on a fresh Ubuntu VM using Docker and Docker Compose, with Nginx as a reverse proxy secured by a Cloudflare Origin Certificate.
 
-to use this template, replace all instances of `actual-budget.mydomain.com` with your actual domain name.
+**Prerequisites**: Replace all instances of `actual-budget.mydomain.com` with your actual domain name throughout the configuration files.
 
 ## 1. Prepare the VM
 
@@ -43,22 +43,24 @@ to use this template, replace all instances of `actual-budget.mydomain.com` with
 
 ---
 
-## 3. Setup Project Directory
+## 3. Configure Local Environment
 
-1. Create a working directory:
+1. Clone or download this repository to your local machine.
 
+2. Configure environment variables:
    ```bash
-   mkdir -p /home/ubuntu/actual && cd /home/ubuntu/actual
+   cp configs/.env.example configs/.env
    ```
-2. On your local machine, prepare:
 
-   * `configs/docker-compose.yml`
+3. Edit `configs/.env` and update the following variables:
+   * `ACTUAL_BASE_URL` - Your full HTTPS URL (e.g., `https://actual-budget.yourdomain.com`)
+   * `ACTUAL_SERVER_HOSTNAME` - Your domain without protocol (e.g., `actual-budget.yourdomain.com`)
+   * `TRUSTED_PROXIES` - Network ranges for reverse proxy (default is fine for most setups)
+
+4. **Important**: Replace all instances of `actual-budget.mydomain.com` with your actual domain name in:
    * `configs/nginx/conf.d/default.conf`
-   * `configs/nginx/certs/actual-budget.mydomain.com/origin.crt`
-   * `configs/nginx/certs/actual-budget.mydomain.com/origin.key`
-   * (optional) `configs/nginx/certs/cloudflare/origin-pull-ca.pem` if using Authenticated Origin Pulls
-   * `.env` file for environment variables
-3. Use `scp` or the deploy script to copy everything to `/home/ubuntu/actual` on the VM.
+   * `configs/.env`
+   * Any certificate file paths
 
 ---
 
@@ -123,43 +125,33 @@ to use this template, replace all instances of `actual-budget.mydomain.com` with
 
 ---
 
-## 6. Docker Compose File
+## 6. Deploy Configuration to VM
 
-`docker-compose.yml` (placed in `/home/ubuntu/actual`):
+Use the included deployment script to copy all configuration files to your VM:
 
-```yaml
-version: "3.8"
-
-services:
-  actual:
-    image: actualbudget/actual-server:latest
-    container_name: actual
-    restart: unless-stopped
-    environment:
-      ACTUAL_PORT: 5006
-      ACTUAL_BASE_URL: https://actual-budget.mydomain.com
-    volumes:
-      - ./actual-data:/data
-    expose:
-      - "5006"
-
-  nginx:
-    image: nginx:1.27-alpine
-    container_name: nginx
-    restart: unless-stopped
-    depends_on:
-      - actual
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/conf.d:/etc/nginx/conf.d:ro
-      - ./nginx/certs:/etc/nginx/certs:ro
-
-networks:
-  default:
-    name: actual-net
+### Basic Deployment:
+```bash
+# Update the script variables or use environment variables
+REMOTE_HOST=your.vm.ip.address REMOTE_USER=ubuntu ./deploy-config.sh
 ```
+
+### Advanced Deployment:
+```bash
+# With custom SSH key and directory
+REMOTE_HOST=203.0.113.10 \
+REMOTE_USER=ubuntu \
+REMOTE_DIR=/home/ubuntu/actual \
+SSH_KEY=~/.ssh/id_ed25519 \
+./deploy-config.sh
+```
+
+The script will:
+- Validate local configuration files
+- Copy `docker-compose.yml`, `.env`, and `nginx/` directory to the remote VM
+- Set proper permissions on SSL certificate files
+- Display next steps for starting services
+
+**Note**: The Docker Compose configuration is in `configs/docker-compose.yml` with environment variables, SSL certificate mounting, and networking properly configured.
 
 ---
 
@@ -168,7 +160,7 @@ networks:
 1. Go to Cloudflare DNS for `mydomain.com`.
 2. Add **A record**:
 
-   * Name: `fi`
+   * Name: `actual-budget` (or your chosen subdomain)
    * Value: `<VM_PUBLIC_IP>`
    * Proxy: **Proxied (orange cloud)**
 3. In **SSL/TLS → Overview**, set mode to **Full (strict)**.
@@ -178,18 +170,34 @@ networks:
 
 ## 8. Start Services
 
-On the VM:
+After running the deployment script, SSH into your VM and start the services:
 
 ```bash
-cd /home/ubuntu/actual
+# SSH into your VM
+ssh ubuntu@your.vm.ip.address
+
+# Navigate to the deployment directory (adjust path as configured in deploy-config.sh)
+cd /root  # or /home/ubuntu/actual if you changed REMOTE_DIR
+
+# Start all services
 docker compose up -d
 ```
 
-Verify:
+Verify deployment:
 
 ```bash
+# Check running containers
 docker ps
+
+# View logs
 docker logs -f nginx
+docker logs -f actual
+
+# Test HTTP redirect
+curl -I http://actual-budget.mydomain.com
+
+# Test HTTPS
+curl -I https://actual-budget.mydomain.com
 ```
 
 ---
@@ -213,8 +221,9 @@ You should get the Actual Budget web interface (proxied through Cloudflare with 
 
 ## 10. Backup Strategy
 
-* Backup `./actual-data` regularly (that’s where all user/budget data lives).
-* Backup your `nginx/certs` only for convenience (you can always regenerate Origin Certificates in Cloudflare if lost).
+* Backup `./actual-data` directory regularly (contains all user/budget data).
+* Backup your SSL certificates in `nginx/certs/` for convenience (can be regenerated in Cloudflare if lost).
+* Consider backing up your `.env` file and custom configuration changes.
 
 ---
 
