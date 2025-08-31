@@ -1,0 +1,44 @@
+version: "3.8"
+
+services:
+  actual:
+    image: actualbudget/actual-server:latest
+    container_name: actual
+    restart: unless-stopped
+    environment:
+      ACTUAL_PORT: 5006
+      ACTUAL_BASE_URL: ${ACTUAL_BASE_URL}        # e.g. https://actual-budget.mydomain.com
+
+      # --- Google OpenID Connect (SSO) ---
+      # I try to use these environment variables but it don't seem to work, so I set them in the UI instead
+      # ACTUAL_OPENID_DISCOVERY_URL: https://accounts.google.com/.well-known/openid-configuration
+      # ACTUAL_OPENID_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      # ACTUAL_OPENID_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      # ACTUAL_OPENID_SERVER_HOSTNAME: ${ACTUAL_SERVER_HOSTNAME}   # public host, no scheme (e.g. actual-budget.mydomain.com)
+      # ACTUAL_OPENID_ENFORCE: "true"              # only allow SSO sign-in (optional, but recommended)
+
+      # If you’re behind a reverse proxy (nginx/Cloudflare), set trusted proxies (CIDR or IPs)
+      # Helps Actual read X-Forwarded-* correctly
+      ACTUAL_TRUSTED_AUTH_PROXIES: ${TRUSTED_PROXIES}
+
+    volumes:
+      - ./actual-data:/data
+    expose:
+      - "5006"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: nginx
+    restart: unless-stopped
+    depends_on:
+      - actual
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+
+networks:
+  default:
+    name: actual-net
